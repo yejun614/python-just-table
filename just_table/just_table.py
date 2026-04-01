@@ -6,12 +6,13 @@ from abc import ABC, abstractmethod
 RE_ANSI = re.compile(f"(\\033\[\d+m)")
 
 
+
 class ansi:
     RESET = "\033[0m"
     HEADER = "\033[95m"
-    OKBLUE = "\033[94m"
-    OKCYAN = "\033[96m"
-    OKGREEN = "\033[92m"
+    BLUE = "\033[94m"
+    CYAN = "\033[96m"
+    GREEN = "\033[92m"
     WARNING = "\033[93m"
     FAIL = "\033[91m"
     ENDC = "\033[0m"
@@ -21,21 +22,31 @@ class ansi:
 
 
 class Table:
-  def __init__(self, row=[], title=None):
-    self.set_data(row)
+  def __init__(self, row=[], title=None, header=False):
     self.title = title
+    self.header = header
+    self.set_data(row)
 
   def set_data(self, row):
     for r in row:
       for idx, c in enumerate(r):
         if type(c) in [int, float]:
-          r[idx] = Text([str(c)], [ansi.ITALIC])
+          r[idx] = Text([str(c)], [ansi.ITALIC + ansi.BLUE])
+
+
+    if self.header:
+      for idx, c in enumerate(row[0]):
+        row[0][idx] = Cell(Text([str(c)], [ansi.BOLD]))
+        row[0][idx].align = 0
   
     self.row = [Row(r) if type(r) is list else r for r in row]
+
+
 
     for x in range(self.columns):
       for r in self.row:
         r.cell[x].width = self.width[x]
+
 
   @property
   def columns(self):
@@ -45,10 +56,20 @@ class Table:
   def width(self):
     return [max(r.cell[x].width for r in self.row) for x in range(self.columns)]
 
+  def padding(self, w, h=0):
+    for row in self.row:
+      for cell in row.cell:
+        cell.width_padding = w
+        cell.height_padding = h
+    return self
+
   def __str__(self):
+    if (not self.row) or len(self.row) == 0:
+      return ""
     text = ansi.RESET
 
     if self.title:
+      text += "\n"
       title = Cell(Text(
         list(map(lambda x: x + "\n", self.title.split("\n"))),
         [ansi.UNDERLINE for i in range(self.title.count("\n") + 1)],
@@ -59,18 +80,31 @@ class Table:
         title.width = self.row[0].row_width
       title.height -= 1
       title.align = 0
+      title.width_padding = 0
 
       for line in title:
         text += line + "\n"
         text += ansi.RESET
 
-    for row in self.row:
-      text += row.splitter() + "\n"
+    for idx, row in enumerate(self.row):
+      if self.header and idx < 2:
+        text += row.splitter(corner="+", bar="=") + "\n"
+      else:
+        text += row.splitter() + "\n"
       text += str(row) + "\n"
 
-    text += self.row[0].splitter() + "\n"
+    if self.header:
+      text += self.row[0].splitter(corner="+", bar="=")
+    else:
+      text += self.row[0].splitter()
 
     return text
+
+  def split(self, sp):
+    return str(self).split(sp)
+
+  def print(self):
+    print(str(self))
 
 
 class Row:
@@ -88,7 +122,7 @@ class Row:
 
   @property
   def row_width(self):
-    return sum(self.width) + 2
+    return sum(self.width) + len(self) + 1
 
   def __len__(self):
     return len(self.cell)
@@ -103,19 +137,39 @@ class Row:
     return "\n".join(self)
 
   def splitter(self, corner="+", bar="-"):
-    text = "".join([corner + (bar * self.width[idx]) for idx in range(len(self.width))]) + corner
+    # text = "".join([corner + (bar * self.width[idx]) for idx in range(len(self.width))]) + corner
+
+
+    text = ""
+
+    for cell in self.cell:
+      if cell.text == None:
+        text += "|" + (" " * cell.cell_width)
+      else:
+        text += "+" + ("-" * cell.cell_width)
+    text += "+"
+    
     return text
 
 
 class Cell:
-  def __init__(self, text):
-    self.text = text
-    self.content = text.split("\n")
-    self.width = max(map(len_unicode, text.split("\n")))
-    self.height = len(text.split("\n"))
-    self.align = -1  # left(-1), center(0), righr(+1)
-    self.width_padding = 1
-    self.height_padding = 0
+  def __init__(self, text, align=-1, width_padding=1, height_padding=0):
+    self.set_text(text)
+    self.align = align  # left(-1), center(0), righr(+1)
+    self.width_padding = width_padding
+    self.height_padding = height_padding
+
+  def set_text(self, text):
+    self.text = None
+    self.content = []
+    self.width = 0
+    self.height = 0
+  
+    if text:
+      self.text = text
+      self.content = text.split("\n")
+      self.width = max(map(len_unicode, text.split("\n")))
+      self.height = len(text.split("\n"))
 
   @property
   def cell_width(self):
@@ -134,8 +188,10 @@ class Cell:
       text += " " * (self.width - len_unicode(text))
     elif self.align == 0:
       white_space = (self.width // 2) - (len_unicode(text) // 2)
-      text = (" " * white_space) + text + (" " * white_space)
-      text += " " * (self.width - len_unicode(text))
+      if self.width % 2 == 0:
+        white_space -= 1
+      text = (" " * white_space) + text
+      text += " " * (self.width - len_unicode(text)) 
     else:
       text = " " * (self.width - len_unicode(text)) + text
     padding = " " * self.width_padding
